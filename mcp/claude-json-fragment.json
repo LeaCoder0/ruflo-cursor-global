@@ -1,0 +1,14 @@
+{
+  "_comment": "Merge this fragment's 'claude-flow' entry into ~/.claude.json -> mcpServers (preserve your existing entries).",
+  "mcpServers": {
+    "claude-flow": {
+      "type": "stdio",
+      "command": "claude-flow",
+      "args": [
+        "mcp",
+        "start"
+      ],
+      "env": {}
+    }
+  }
+}

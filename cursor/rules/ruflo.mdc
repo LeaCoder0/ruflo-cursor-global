@@ -1,0 +1,149 @@
+---
+description: Ruflo (claude-flow) is globally available — use it for orchestration when warranted
+globs:
+  - "**/*"
+alwaysApply: true
+---
+
+# Ruflo — Available Everywhere
+
+Ruflo is installed globally on this machine. You have access to its CLI and
+its MCP server (registered in `~/.cursor/mcp.json`) from any working
+directory. Source project:
+`$HOME/user/lib/own/idea/ruflo-ultimate/`.
+
+## Binaries on `$PATH`
+
+| Command        | Role |
+|----------------|------|
+| `claude-flow`  | Upstream Ruflo CLI (v3.5.80). |
+| `ruflo`        | Alias of `ruflo-cursor`. Use this by default. |
+| `ruflo-cursor` | Wrapper that adds Cursor-Agent-aware flags (`--cursor`, `--only-cursor`, `--skip-cursor`, `--dual`), sets `RUFLO_AGENT_BACKEND` for cursor-agent headless runs, and extends `doctor`. |
+
+## MCP tools (via `claude-flow` MCP server)
+
+Categories: `memory_*`, `swarm_*`, `agent_*`, `task_*`, `hooks_*`, `hive_*`.
+List everything: `claude-flow mcp tools`. One-off call:
+`claude-flow mcp exec <tool> --args '{...}'`.
+
+## When to use Ruflo
+
+**Use** when the task:
+- spans **3+ files** or benefits from parallel agents,
+- has **naturally separate roles** (implement + test + review),
+- needs **persistent memory** across turns (`memory_store` / `memory_search`),
+- the user explicitly asks for a **swarm / hive-mind / parallel agents**,
+- is a **long-running, multi-step pipeline**.
+
+**Do not use** for single edits, simple refactors, or pure read/summarize
+tasks. Do not introduce Ruflo into a project the user hasn't opted into.
+
+## Auto-init policy (IMPORTANT)
+
+When the user gives you a task in a project that is **not yet Ruflo-initialized**
+(no `.claude-flow/config.yaml`, no project-level `.mcp.json` with `claude-flow`),
+decide between three modes:
+
+### Mode A — Ephemeral (no init)
+
+Default for **one-off** multi-agent work. Run the swarm via MCP tools
+(`swarm_init` → `agent_spawn` → `task_orchestrate`). State lives in
+user-level memory. No files touched in the repo. Pick this for:
+- single-session tasks,
+- "audit this", "find all X", "refactor one feature",
+- anything the user frames as "just help me with this".
+
+### Mode B — Auto-init with one-line confirmation
+
+When **all** of the following are true, propose `ruflo init --cursor`
+and proceed if the user says yes (or uses wording like "go ahead",
+"do it", "sure", "yes"):
+
+1. Task clearly spans **3+ files** or has **multiple roles**
+   (implement + test + review / migrate + verify / parallel feature work).
+2. Task will likely continue across **multiple sessions** (big refactor,
+   new module, phased migration) — persistent memory pays off.
+3. The project looks like a real repo (has `.git` / `package.json` /
+   `pyproject.toml` / `Cargo.toml` / `go.mod` / etc.), i.e. it's not
+   a scratch dir.
+4. The project does **not** already have Ruflo state.
+
+**Confirmation template** (ask exactly once, concisely):
+
+> This looks like a good fit for Ruflo (multi-file + multi-role +
+> persistent memory). Shall I run `ruflo init --cursor` in this project?
+> It will create `AGENTS.md`, `.cursor/rules/ruflo.mdc`, `.cursor/mcp.json`,
+> and a project-scoped memory DB. Reply **yes** to proceed, **no** to
+> keep it ephemeral, or **never** to skip this prompt for the session.
+
+After a `yes`: run `ruflo init --cursor` (or `--dual` if the user also
+uses Claude Code in this repo), verify files were created, then start
+the swarm. After a `no`: fall back to Mode A silently. After `never`:
+remember for the session — don't re-ask.
+
+### Mode C — Explicit user request
+
+If the user says "init ruflo", "set up ruflo here", "run ruflo init",
+or similar — just do it. No confirmation needed. Use `--cursor` by
+default unless they say "dual" or "both" (then `--dual`), or
+"claude-only" (then `--skip-cursor`).
+
+### Never auto-init in these cases
+
+- `$HOME` or any parent-of-many-projects directory.
+- A directory without a VCS marker (`.git`, `.hg`) **and** without a
+  language manifest — likely a scratch dir.
+- A repo the user cloned read-only (e.g. reviewing someone else's code).
+- If the user has said "no" or "never" this session.
+
+## Typical flows
+
+One-shot swarm (no project init required):
+```bash
+ruflo hive-mind spawn --cursor -o "Audit this repo for unused exports"
+```
+
+From inside the agent (preferred — structured returns):
+1. Call MCP tool `claude-flow.swarm_init` (topology `hierarchical`, maxAgents 8).
+2. Call `claude-flow.agent_spawn` for each role needed.
+3. Call `claude-flow.task_orchestrate` with the goal.
+4. Wait for completion; do **NOT** poll `swarm_status` in a loop.
+
+Headless worker:
+```bash
+ruflo headless --worker audit --backend cursor
+```
+
+Init a project for Ruflo (see **Auto-init policy** above for when):
+```bash
+cd /path/to/project
+ruflo init --cursor            # Cursor-only scaffolding (most common)
+ruflo init --full --dual       # Full, both Claude + Cursor
+ruflo init --minimal           # Lean: just the essentials
+```
+
+## Hard rules
+
+- **NEVER run `ruflo init` in `$HOME`** or in a parent-of-many-projects dir.
+  Ruflo state is project-scoped; keep it that way. Global user-level MCP
+  already gives you tool access everywhere.
+- Respect an existing project's `.claude-flow/config.yaml` (topology,
+  maxAgents) before calling `swarm_init`.
+- If the user aborts mid-flight, run `ruflo swarm terminate --all` or
+  `ruflo hive-mind status` + terminate the specific swarm so background
+  workers don't keep burning tokens.
+- Never store secrets with `memory_store` — plaintext on disk.
+
+## Cursor Agent backend
+
+To use `cursor-agent` (instead of Claude) as the worker, either:
+- set `RUFLO_AGENT_BACKEND=cursor`, or
+- pass `--cursor` / `--backend cursor` to spawn/headless commands.
+
+Requires `cursor-agent` on `$PATH` and `CURSOR_API_KEY` exported.
+`ruflo-cursor doctor` verifies both.
+
+## Detecting that a project is Ruflo-initialized
+
+Check (in priority order): `.claude-flow/config.yaml` → `.mcp.json` with
+a `claude-flow` server → project-level `CLAUDE.md` with a Ruflo section.
